@@ -19,7 +19,7 @@ const NAV: { t: Tab; icon: string; title: string; sub: string; group: string }[]
   { t: 'Data', icon: 'database', title: 'Data & hygiene', sub: 'Original benchmark records and every cleaning rule, auditable', group: 'Execute' },
 ];
 const MILESTONES: Record<string, { date: string }[]> = {
-  workspace: ['2026-12-07', '2026-12-26', '2027-01-06', '2027-01-17', 'data', '2027-02-26'].map(date => ({ date })),
+  workspace: ['2026-12-07', '2026-12-26', '2027-01-06', '2027-01-17', 'max'].map(date => ({ date })),
   benchmark: ['2025-01-20', '2025-03-01', '2025-03-15', '2025-04-10', '2025-04-12', '2025-04-20'].map(date => ({ date })),
 };
 const DAY = 86400000;
@@ -79,11 +79,11 @@ export default function Page() {
   const simulate = (p: any) => { setSimPreset({ ...p, id: Date.now() }); setMode('workspace'); setTab('Simulator'); };
   const setDate = (d: string) => mode === 'workspace' ? setWsDate(d) : setBenchDate(d);
   const openTasks = st?.state?.tasks?.filter((t: any) => t.status !== 'done').length;
-  const range = snap?.dateRange || (mode === 'workspace' ? { min: '2026-12-07', max: '2027-02-28', dataMax: '2027-01-24' } : { min: '2025-01-15', max: '2025-04-20' });
+  const range = snap?.dateRange || (mode === 'workspace' ? { min: '2026-12-07', max: '2027-01-24' } : { min: '2025-01-15', max: '2025-04-20' });
   // Marker names are derived from the date, so they always read the same way and match the position.
   const ms = MILESTONES[mode].map(m => {
-    const d = m.date === 'data' ? range.dataMax || '2027-01-24' : m.date; const day = fmtDate(d).replace(/ \d{4}$/, '');
-    return { date: d, label: mode !== 'workspace' ? day : d === '2027-02-26' ? `Event day · ${day}` : `Week ${Math.floor(toIdx(d, range.min) / 7) + 1} · ${day}` };
+    const d = m.date === 'max' ? range.max : m.date; const day = fmtDate(d).replace(/ \d{4}$/, '');
+    return { date: d, label: mode === 'workspace' ? `Week ${Math.floor(toIdx(d, range.min) / 7) + 1} · ${day}` : day };
   });
   const span = Math.max(1, toIdx(range.max, range.min));
   const curIdx = scrub ?? toIdx(date, range.min);
@@ -141,7 +141,7 @@ export default function Page() {
 
         <div className="content" key={tab}>
           {err && <div className="banner err"><b>Error:</b> {err}</div>}
-          {snap && (tab === 'Overview' || tab === 'Channels') && <div className="strip"><Icon name={mode === 'workspace' ? 'zap' : 'database'} size={15} /><span>{mode === 'workspace' ? <><b>Live 2027 workspace.</b> Seed rows are simulated from the plan; every number is recomputed from stored rows, so your edits flow straight through. Data through {fmtDate(snap.dateRange.dataMax)}.{snap.date > snap.asOf ? <> <b>Showing projected figures for {fmtDate(snap.date)}</b>, estimated from actuals up to {fmtDate(snap.asOf)}.</> : null}</> : <><b>Original Challenge A records.</b> Deduped on IDs, external + admitted + verified only, point-in-time. Read-only.</>}</span></div>}
+          {snap && (tab === 'Overview' || tab === 'Channels') && <div className="strip"><Icon name={mode === 'workspace' ? 'zap' : 'database'} size={15} /><span>{mode === 'workspace' ? <><b>Live 2027 workspace.</b> Seed rows are simulated from the plan; every number is recomputed from stored rows, so your edits flow straight through. Data through {fmtDate(snap.dateRange.max)}.</> : <><b>Original Challenge A records.</b> Deduped on IDs, external + admitted + verified only, point-in-time. Read-only.</>}</span></div>}
           {!snap || !st ? <Skeleton /> : <>
             {tab === 'Overview' && <Overview snap={snap} prev={prev} state={st.state} onTask={onTask} ask={ask} changed={changed} simulate={simulate} go={(t: Tab, f?: string) => { if (f) setFocus(f); setTab(t); }} />}
             {tab === 'Bets' && <Bets snap={snap} ask={ask} onTask={onTask} goWorkspace={() => setMode('workspace')} go={(f: string) => { setFocus(f); setTab('Channels'); }} />}
