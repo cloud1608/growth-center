@@ -21,7 +21,8 @@ export default function Overview({ snap, prev, state, onTask, ask, changed, simu
   const maxScale = Math.max(t?.stretch || 0, t?.base || 0, headline) * 1.06 || 1;
   const pulse = (k: string) => changed.has(k) ? 'pulse' : '';
   const budgetUsed = t?.budget ? snap.kpis.spend / t.budget : null;
-  const pace = series.length ? series[series.length - 1].budgetPace / (t?.budget || 1) : null;
+  const paceRow = snap.isForecast ? forecast.filter(d => d.date <= snap.date).pop() : series[series.length - 1];
+  const pace = paceRow ? paceRow.budgetPace / (t?.budget || 1) : null;
 
   return (
     <div>
@@ -31,7 +32,7 @@ export default function Overview({ snap, prev, state, onTask, ask, changed, simu
             <div className="eyebrow"><Icon name="users" size={13} />{snap.isForecast ? `Projected verified attendees · secured by ${short(snap.date)}` : ws || !started ? 'Projected verified attendees · end of campaign' : 'Verified external attendees'}</div>
             <div className={`big ${pulse('verified')}`}><CountUp value={headline} format={num} /></div>
             <div className="meta">
-              {snap.isForecast && <span>Full campaign <b>{num(p.end.verified)}</b> · CAC <b>{inr(p.end.cac)}</b></span>}
+              {snap.isForecast && p.verified !== p.end.verified && <span>Full campaign <b>{num(p.end.verified)}</b> · CAC <b>{inr(p.end.cac)}</b></span>}
               {prevHead != null && <span><Delta value={headline - prevHead} /> vs 7 days ago</span>}
               {p.gapToBase != null && <span>Gap to base <b>{signed(p.gapToBase)}</b></span>}
               {p.cac != null && <span>{ws || !started ? 'Projected CAC' : 'CAC'} <b>{inr(ws ? p.cac : started ? snap.kpis.cac : p.cac)}</b>{t?.targetCac ? <> / target {inr(t.targetCac)}</> : null}</span>}
