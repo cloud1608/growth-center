@@ -179,7 +179,7 @@ export function workspaceSnapshot(state: WorkspaceState, date: string): Snapshot
       basis: 'Per campaign: confirmed-to-date ÷ benchmark pacing share at this days-to-event, remaining volume scaled by (remaining budget ÷ pace-implied spend)^0.65, × show-up (planned rate adjusted by engaged-share). Tickets: 7-day run-rate × 35% incremental, capped 7,500. +10% gate registrations.',
       parts: channels.map(c => ({ label: c.name, value: c.projectedVerified })).concat([{ label: 'Gate registrations (+10%)', value: T.projectedGateRegistrations }]),
     },
-    bottlenecks, assumptions: { ...ASSUMPTIONS, targetCac: target, thresholds: THRESHOLDS }, dateRange: { min: FEST.campaignStart, max: T.lastDataDate || FEST.seedAsOf },
+    bottlenecks, assumptions: { ...ASSUMPTIONS, targetCac: target, thresholds: THRESHOLDS }, dateRange: { min: FEST.campaignStart, max: state.metrics.reduce((m, r) => (r.date > m ? r.date : m), '') || FEST.seedAsOf },
     series: workspaceSeries(state, date),
   };
 }
