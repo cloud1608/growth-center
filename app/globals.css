@@ -517,3 +517,4 @@ html, body { overflow-x: hidden; }
 
 .tl-ms:first-of-type span { transform: translateX(40%); }
 .tl-ms:last-of-type span { transform: translateX(-30%); }
+.bud-row { grid-template-columns: minmax(0, 150px) minmax(60px, 1fr) auto; }

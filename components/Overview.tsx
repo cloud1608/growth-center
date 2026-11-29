@@ -13,6 +13,8 @@ export default function Overview({ snap, prev, state, onTask, ask, changed, simu
   const headline = ws || !started ? p.verified : snap.kpis.verified;
   const prevHead = prev ? (ws || !prev.event.started ? prev.projection.verified : prev.kpis.verified) : null;
   const series: any[] = snap.series || [];
+  const forecast: any[] = snap.forecast || [];
+  const chart = series.map((d, i) => i === series.length - 1 && forecast.length ? { ...d, fcCum: d.cumulative } : d).concat(forecast);
   const maxScale = Math.max(t?.stretch || 0, t?.base || 0, headline) * 1.06 || 1;
   const pulse = (k: string) => changed.has(k) ? 'pulse' : '';
   const budgetUsed = t?.budget ? snap.kpis.spend / t.budget : null;
@@ -40,7 +42,7 @@ export default function Overview({ snap, prev, state, onTask, ask, changed, simu
           </div> : <div className="hero-track" style={{ opacity: .4 }}><div className="fill" style={{ width: 0 }} /></div>}
         </div>
         <div className="tiles">
-          <div className="tile"><div className="l"><span className="ic"><Icon name="rupee" size={13} /></span>Spend to date</div>
+          <div className="tile"><div className="l"><span className="ic"><Icon name="rupee" size={13} /></span>{snap.isForecast ? 'Projected spend' : 'Spend to date'}</div>
             <div className={`n ${pulse('spend')}`}><CountUp value={snap.kpis.spend} format={inr} /></div>
             <div className="s">{budgetUsed != null ? <>{pct(budgetUsed, 0)} of {inr(t.budget)}</> : 'no budget in effect'}{pace != null ? <> · pace {pct(pace, 0)}</> : null}</div>
             {series.length ? <div className="spark"><Spark data={series.slice(-28).map(d => d.spend)} color="#17161C" /></div> : null}</div>
@@ -48,7 +50,7 @@ export default function Overview({ snap, prev, state, onTask, ask, changed, simu
             <div className={`n ${pulse('cac')}`}>{inr(ws ? p.cac : started ? snap.kpis.cac : p.cac)}</div>
             <div className="s">target {inr(t?.targetCac)} {prev?.projection?.cac && p.cac ? <Delta value={p.cac - prev.projection.cac} invert format={n => inr(Math.abs(n))} /> : null}</div>
             {ws && <div className="spark" style={{ fontSize: 11, color: 'var(--muted)' }}>{p.cac && t?.targetCac ? <div className="mini-bar" style={{ height: 6 }}><i style={{ width: `${Math.min(100, t.targetCac / p.cac * 100)}%`, background: p.cac <= t.targetCac ? 'var(--sage)' : 'var(--accent)' }} /></div> : null}<div style={{ marginTop: 5 }}>{p.cac <= (t?.targetCac || 0) ? 'Under target CAC' : `${pct(p.cac / t.targetCac - 1, 0)} above target`}</div></div>}</div>
-          <div className="tile"><div className="l"><span className="ic"><Icon name="check" size={13} /></span>Net confirmed</div>
+          <div className="tile"><div className="l"><span className="ic"><Icon name="check" size={13} /></span>{snap.isForecast ? 'Projected confirmed' : 'Net confirmed'}</div>
             <div className={`n ${pulse('confirmed')}`}><CountUp value={snap.kpis.confirmed} format={num} /></div>
             <div className="s">{prev ? <><Delta value={snap.kpis.confirmed - prev.kpis.confirmed} /> this week</> : null}{ws ? <> · {num(snap.kpis.tickets)} tickets</> : <> · {num(snap.kpis.cancelled)} cancelled</>}</div>
             {series.length ? <div className="spark"><Spark data={series.slice(-28).map(d => d.net)} /></div> : null}</div>
@@ -66,23 +68,24 @@ export default function Overview({ snap, prev, state, onTask, ask, changed, simu
 
       {ws && series.length > 0 && <div className="grid g2 mt">
         <div className="card">
-          <div className="card-h"><h3><Icon name="trend" size={16} />Confirmations vs plan pace</h3><span className="sub">cumulative net confirmed · dashed = benchmark-paced plan</span></div>
+          <div className="card-h"><h3><Icon name="trend" size={16} />Confirmations vs plan pace</h3><span className="sub">cumulative net confirmed · actual, then projected to campaign end</span></div>
           <ResponsiveContainer width="100%" height={260}>
-            <ComposedChart data={series} margin={{ left: -8, right: 4, top: 6 }}>
+            <ComposedChart data={chart} margin={{ left: -8, right: 4, top: 6 }}>
               <defs><linearGradient id="cumg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#E4572E" stopOpacity={.28} /><stop offset="1" stopColor="#E4572E" stopOpacity={0} /></linearGradient></defs>
               <CartesianGrid stroke="#EFEAE0" vertical={false} />
-              <XAxis dataKey="date" tick={AX} tickFormatter={short} stroke="#E6E0D3" interval={Math.ceil(series.length / 7)} />
+              <XAxis dataKey="date" tick={AX} tickFormatter={short} stroke="#E6E0D3" interval={Math.ceil(chart.length / 7)} />
               <YAxis yAxisId="l" tick={{ ...AX, fontFamily: 'JetBrains Mono' }} stroke="#E6E0D3" tickFormatter={v => v >= 1000 ? (v / 1000).toFixed(1) + 'k' : v} />
               <YAxis yAxisId="r" orientation="right" hide />
-              <Tooltip contentStyle={TT} labelFormatter={short} formatter={(v: any, n: any) => [num(v), n === 'cumulative' ? 'Cumulative actual' : n === 'planCum' ? 'Plan pace' : 'Daily net']} />
-              <Bar yAxisId="r" dataKey="net" fill="#E6E0D3" radius={[2, 2, 0, 0]} barSize={4} />
-              <Area yAxisId="l" dataKey="cumulative" stroke="#E4572E" strokeWidth={2.2} fill="url(#cumg)" />
-              <Line yAxisId="l" dataKey="planCum" stroke="#17161C" strokeDasharray="5 4" dot={false} strokeWidth={1.5} />
+              <Tooltip contentStyle={TT} labelFormatter={short} formatter={(v: any, n: any) => [num(v), n === 'cumulative' ? 'Cumulative actual' : n === 'fcCum' ? 'Projected' : n === 'planCum' ? 'Plan pace' : 'Daily net']} />
+              <Bar isAnimationActive={false} yAxisId="r" dataKey="net" fill="#E6E0D3" radius={[2, 2, 0, 0]} barSize={4} />
+              <Area isAnimationActive={false} yAxisId="l" dataKey="cumulative" stroke="#E4572E" strokeWidth={2.2} fill="url(#cumg)" />
+              <Line isAnimationActive={false} yAxisId="l" dataKey="fcCum" stroke="#F2A541" strokeDasharray="2 4" strokeWidth={2.4} dot={false} />
+              <Line isAnimationActive={false} yAxisId="l" dataKey="planCum" stroke="#17161C" strokeDasharray="5 4" dot={false} strokeWidth={1.5} />
             </ComposedChart>
           </ResponsiveContainer>
-          {(() => { const l = series[series.length - 1]; const d = l.cumulative - l.planCum; return <div className="legend-row"><span><span className="sw" style={{ background: '#E4572E' }} />actual {num(l.cumulative)}</span><span><span className="sw" style={{ background: '#17161C' }} />plan pace {num(l.planCum)}</span><span><Delta value={d} /> {d >= 0 ? 'ahead of' : 'behind'} pace</span><button className="ask" style={{ marginLeft: 'auto' }} onClick={() => ask('What changed this week and which campaigns are driving the trend?')}><Icon name="sparkles" size={12} />Explain trend</button></div>; })()}
+          {(() => { const l = series[series.length - 1]; const d = l.cumulative - l.planCum; return <div className="legend-row"><span><span className="sw" style={{ background: '#E4572E' }} />actual {num(l.cumulative)}</span><span><span className="sw" style={{ background: '#17161C' }} />plan pace {num(l.planCum)}</span>{forecast.length ? <span><span className="sw" style={{ background: '#F2A541' }} />projected {num(forecast[forecast.length - 1].fcCum)} by {short(forecast[forecast.length - 1].date)}</span> : null}<span><Delta value={d} /> {d >= 0 ? 'ahead of' : 'behind'} pace</span><button className="ask" style={{ marginLeft: 'auto' }} onClick={() => ask('What changed this week and which campaigns are driving the trend?')}><Icon name="sparkles" size={12} />Explain trend</button></div>; })()}
         </div>
-        <BudgetBurn snap={snap} series={series} go={go} />
+        <BudgetBurn snap={snap} series={snap.isForecast ? series.concat(forecast.filter(d => d.date <= snap.date).map(d => ({ ...d, cumSpend: d.fcSpend }))) : series} go={go} />
       </div>}
 
       <div className="grid g2 mt">
@@ -180,7 +183,7 @@ function BudgetBurn({ snap, series, go }: any) {
   const elapsed = last.budgetPace / Math.max(1, snap.channels.reduce((s: number, c: any) => s + (c.budget || 0), 0));
   const rows = snap.channels.filter((c: any) => c.budget > 0);
   return <div className="card">
-    <div className="card-h"><h3><Icon name="rupee" size={16} />Budget burn</h3><span className="sub">{inr(last.cumSpend)} of {inr(budget)} · linear pace {inr(last.budgetPace)}</span></div>
+    <div className="card-h"><h3><Icon name="rupee" size={16} />Budget burn{snap.isForecast ? ' · projected' : ''}</h3><span className="sub">{inr(last.cumSpend)} of {inr(budget)} · linear pace {inr(last.budgetPace)}</span></div>
     <ResponsiveContainer width="100%" height={110}>
       <ComposedChart data={series} margin={{ left: -8, right: 4, top: 4 }}>
         <defs><linearGradient id="spg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#17161C" stopOpacity={.18} /><stop offset="1" stopColor="#17161C" stopOpacity={0} /></linearGradient></defs>

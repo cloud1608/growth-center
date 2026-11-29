@@ -1,6 +1,7 @@
 // One snapshot shape for both datasets, so the dashboard and the Copilot read the same computed numbers.
 import { benchmarkCore, benchmarkTargets, BENCH_EVENT, HYGIENE } from './benchmark';
 import { workspaceCore, WorkspaceState, TARGETS, FEST, ASSUMPTIONS, daysToEvent, curveAt, lastDataDate, asOfDate } from './workspace';
+import { forecastCore, shares } from './forecast';
 
 const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 
@@ -21,6 +22,22 @@ function workspaceSeries(state: WorkspaceState, date: string) {
     const r = byDate[d] || { net: 0, spend: 0, tickets: 0, identified: 0 };
     cum += r.net; cumSpend += r.spend; cumTickets += r.tickets;
     out.push({ date: d, net: r.net, cumulative: cum, planCum: Math.round(planTotal * curveAt(daysToEvent(d))), spend: r.spend, cumSpend, budgetPace: Math.round(budget * (i + 1) / totalDays), tickets: r.tickets, cumTickets, identified: r.identified });
+  }
+  return out;
+}
+
+// Projected daily points from the newest data to the end of the campaign.
+function workspaceForecast(state: WorkspaceState, series: ReturnType<typeof workspaceSeries>, core: ReturnType<typeof workspaceCore>) {
+  const last = series[series.length - 1]; if (!last) return [];
+  const planTotal = state.campaigns.filter(c => c.kind !== 'tickets' && c.status === 'active').reduce((s, c) => s + c.plan_confirmed, 0);
+  const budget = state.campaigns.reduce((s, c) => s + (c.budget || 0), 0);
+  const totalDays = Math.round((Date.parse(FEST.campaignEnd) - Date.parse(FEST.campaignStart)) / 86400000) + 1;
+  const endConfirmed = core.channels.filter(c => c.kind !== 'tickets').reduce((s, c) => s + c.projectedConfirmed, 0);
+  const endSpend = core.channels.reduce((s, c) => s + c.projectedSpend, 0);
+  const out: { date: string; fcCum: number; fcSpend: number; planCum: number; budgetPace: number }[] = [];
+  for (let d = addDays(last.date, 1); d <= FEST.campaignEnd; d = addDays(d, 1)) {
+    const { pace, time } = shares(last.date, d); const i = Math.round((Date.parse(d) - Date.parse(FEST.campaignStart)) / 86400000);
+    out.push({ date: d, fcCum: Math.round(last.cumulative + (endConfirmed - last.cumulative) * pace), fcSpend: Math.round(last.cumSpend + (endSpend - last.cumSpend) * time), planCum: Math.round(planTotal * curveAt(daysToEvent(d))), budgetPace: Math.round(budget * (i + 1) / totalDays) });
   }
   return out;
 }
@@ -72,7 +89,7 @@ export type Snapshot = {
   projection: { verified: number; spend: number; cac: number | null; gapToBase: number | null; gapToStretch: number | null; basis: string; parts: { label: string; value: number }[] };
   bottlenecks: { severity: 'high' | 'medium' | 'low'; title: string; detail: string; campaign_id?: string }[];
   hygiene?: typeof HYGIENE; dayUnique?: Record<string, number>; assumptions: Record<string, any>; dateRange: { min: string; max: string; dataMax?: string }; asOf?: string;
-  series?: ReturnType<typeof workspaceSeries>;
+  series?: ReturnType<typeof workspaceSeries>; isForecast?: boolean; forecast?: ReturnType<typeof workspaceForecast>;
 };
 
 function badgeFor(cpv: number | null, target: number | null, optOut: number | null, engaged: number | null, status?: string): [Badge, string] {
@@ -124,7 +141,9 @@ export function benchmarkSnapshot(date: string): Snapshot {
 
 export function workspaceSnapshot(state: WorkspaceState, selected: string): Snapshot {
   const date = asOfDate(state, selected); const lastData = lastDataDate(state);
-  const core = workspaceCore(state, date); const target = TARGETS.targetCac; const mv = movers(state, date);
+  const actual = workspaceCore(state, date); const target = TARGETS.targetCac; const mv = movers(state, date);
+  const isForecast = selected > lastData; const core = isForecast ? forecastCore(actual, lastData, selected) : actual;
+  const series = workspaceSeries(state, date);
   const channels: ChannelOut[] = core.channels.map(c => {
     const camp = state.campaigns.find(x => x.id === c.id)!;
     const planCpv = camp.budget > 0 ? camp.budget / (camp.plan_confirmed * camp.planned_showup) : null;
@@ -167,6 +186,7 @@ export function workspaceSnapshot(state: WorkspaceState, selected: string): Snap
     { stage: 'Projected verified attendees', value: T.projectedVerified, kind: 'projection' as const, conv: null, note: 'end-of-campaign forecast' },
   ];
   const bottlenecks = buildBottlenecks(channels, target, 'workspace');
+  if (isForecast) funnel.forEach(f => { if (f.kind !== 'projection') f.stage += ' · projected'; });
   return {
     mode: 'workspace', date: selected, asOf: date, label: `${FEST.name} — live campaign workspace (simulated seed + your edits)`, generatedAt: new Date().toISOString(),
     source: 'workspace store (campaigns, daily_metrics, tasks)',
@@ -181,7 +201,7 @@ export function workspaceSnapshot(state: WorkspaceState, selected: string): Snap
       parts: channels.map(c => ({ label: c.name, value: c.projectedVerified })).concat([{ label: 'Gate registrations (+10%)', value: T.projectedGateRegistrations }]),
     },
     bottlenecks, assumptions: { ...ASSUMPTIONS, targetCac: target, thresholds: THRESHOLDS }, dateRange: { min: FEST.campaignStart, max: FEST.end, dataMax: lastData },
-    series: workspaceSeries(state, date),
+    series, isForecast, forecast: lastData === date ? workspaceForecast(state, series, actual) : [],
   };
 }
 
