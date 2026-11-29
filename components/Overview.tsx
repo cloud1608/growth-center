@@ -11,10 +11,13 @@ const short = (d: string) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-I
 export default function Overview({ snap, prev, state, onTask, ask, changed, simulate, go }: any) {
   const ws = snap.mode === 'workspace'; const p = snap.projection; const t = snap.targets; const started = snap.event.started;
   const headline = ws || !started ? p.verified : snap.kpis.verified;
-  const prevHead = prev ? (ws || !prev.event.started ? prev.projection.verified : prev.kpis.verified) : null;
+  const comparable = prev && !!prev.isForecast === !!snap.isForecast;
+  const prevHead = comparable ? (ws || !prev.event.started ? prev.projection.verified : prev.kpis.verified) : null;
   const series: any[] = snap.series || [];
   const forecast: any[] = snap.forecast || [];
   const chart = series.map((d, i) => i === series.length - 1 && forecast.length ? { ...d, fcCum: d.cumulative } : d).concat(forecast);
+  // Daily rows up to the selected date (actual, then projected) for the tiles.
+  const daily: { net: number; spend: number }[] = !snap.isForecast ? series : series.concat(forecast.filter(d => d.date <= snap.date).map((d, i) => ({ net: d.fcCum - (i ? forecast[i - 1].fcCum : series[series.length - 1].cumulative), spend: d.fcSpend - (i ? forecast[i - 1].fcSpend : series[series.length - 1].cumSpend) })));
   const maxScale = Math.max(t?.stretch || 0, t?.base || 0, headline) * 1.06 || 1;
   const pulse = (k: string) => changed.has(k) ? 'pulse' : '';
   const budgetUsed = t?.budget ? snap.kpis.spend / t.budget : null;
@@ -25,9 +28,10 @@ export default function Overview({ snap, prev, state, onTask, ask, changed, simu
       <div className="hero-row">
         <div className="hero">
           <div>
-            <div className="eyebrow"><Icon name="users" size={13} />{ws || !started ? 'Projected verified attendees · end of campaign' : 'Verified external attendees'}</div>
+            <div className="eyebrow"><Icon name="users" size={13} />{snap.isForecast ? `Projected verified attendees · secured by ${short(snap.date)}` : ws || !started ? 'Projected verified attendees · end of campaign' : 'Verified external attendees'}</div>
             <div className={`big ${pulse('verified')}`}><CountUp value={headline} format={num} /></div>
             <div className="meta">
+              {snap.isForecast && <span>Full campaign <b>{num(p.end.verified)}</b> · CAC <b>{inr(p.end.cac)}</b></span>}
               {prevHead != null && <span><Delta value={headline - prevHead} /> vs 7 days ago</span>}
               {p.gapToBase != null && <span>Gap to base <b>{signed(p.gapToBase)}</b></span>}
               {p.cac != null && <span>{ws || !started ? 'Projected CAC' : 'CAC'} <b>{inr(ws ? p.cac : started ? snap.kpis.cac : p.cac)}</b>{t?.targetCac ? <> / target {inr(t.targetCac)}</> : null}</span>}
@@ -45,19 +49,19 @@ export default function Overview({ snap, prev, state, onTask, ask, changed, simu
           <div className="tile"><div className="l"><span className="ic"><Icon name="rupee" size={13} /></span>{snap.isForecast ? 'Projected spend' : 'Spend to date'}</div>
             <div className={`n ${pulse('spend')}`}><CountUp value={snap.kpis.spend} format={inr} /></div>
             <div className="s">{budgetUsed != null ? <>{pct(budgetUsed, 0)} of {inr(t.budget)}</> : 'no budget in effect'}{pace != null ? <> · pace {pct(pace, 0)}</> : null}</div>
-            {series.length ? <div className="spark"><Spark data={series.slice(-28).map(d => d.spend)} color="#17161C" /></div> : null}</div>
+            {series.length ? <div className="spark"><Spark data={daily.slice(-28).map(d => d.spend)} color="#17161C" /></div> : null}</div>
           <div className="tile"><div className="l"><span className="ic"><Icon name="target" size={13} /></span>{ws || !started ? 'Projected CAC' : 'Actual CAC'}</div>
             <div className={`n ${pulse('cac')}`}>{inr(ws ? p.cac : started ? snap.kpis.cac : p.cac)}</div>
-            <div className="s">target {inr(t?.targetCac)} {prev?.projection?.cac && p.cac ? <Delta value={p.cac - prev.projection.cac} invert format={n => inr(Math.abs(n))} /> : null}</div>
+            <div className="s">target {inr(t?.targetCac)} {comparable && prev.projection.cac && p.cac ? <Delta value={p.cac - prev.projection.cac} invert format={n => inr(Math.abs(n))} /> : null}</div>
             {ws && <div className="spark" style={{ fontSize: 11, color: 'var(--muted)' }}>{p.cac && t?.targetCac ? <div className="mini-bar" style={{ height: 6 }}><i style={{ width: `${Math.min(100, t.targetCac / p.cac * 100)}%`, background: p.cac <= t.targetCac ? 'var(--sage)' : 'var(--accent)' }} /></div> : null}<div style={{ marginTop: 5 }}>{p.cac <= (t?.targetCac || 0) ? 'Under target CAC' : `${pct(p.cac / t.targetCac - 1, 0)} above target`}</div></div>}</div>
           <div className="tile"><div className="l"><span className="ic"><Icon name="check" size={13} /></span>{snap.isForecast ? 'Projected confirmed' : 'Net confirmed'}</div>
             <div className={`n ${pulse('confirmed')}`}><CountUp value={snap.kpis.confirmed} format={num} /></div>
             <div className="s">{prev ? <><Delta value={snap.kpis.confirmed - prev.kpis.confirmed} /> this week</> : null}{ws ? <> · {num(snap.kpis.tickets)} tickets</> : <> · {num(snap.kpis.cancelled)} cancelled</>}</div>
-            {series.length ? <div className="spark"><Spark data={series.slice(-28).map(d => d.net)} /></div> : null}</div>
+            {series.length ? <div className="spark"><Spark data={daily.slice(-28).map(d => d.net)} /></div> : null}</div>
           <div className="tile"><div className="l"><span className="ic"><Icon name="clock" size={13} /></span>Days to event</div>
             <div className="n">{snap.event.daysToEvent > 0 ? snap.event.daysToEvent : started ? 'Live / past' : '0'}</div>
             <div className="s">{short(snap.event.start)} → {short(snap.event.end)}</div>
-            {ws && <div className="spark"><div className="mini-bar" style={{ height: 6 }}><i style={{ width: `${Math.min(100, series.length / 81 * 100)}%`, background: 'linear-gradient(90deg,#F2A541,#E4572E)' }} /></div><div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 5 }}>Day {series.length} of 81-day campaign</div></div>}</div>
+            {ws && <div className="spark"><div className="mini-bar" style={{ height: 6 }}><i style={{ width: `${Math.min(100, daily.length / 81 * 100)}%`, background: 'linear-gradient(90deg,#F2A541,#E4572E)' }} /></div><div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 5 }}>Day {daily.length} of 81-day campaign</div></div>}</div>
         </div>
       </div>
 

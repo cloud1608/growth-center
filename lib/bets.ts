@@ -92,11 +92,11 @@ export function betScorecard(snap: any) {
   const ch = (id: string) => snap.channels.find((c: any) => c.id === id);
   return BETS.map(b => {
     const cs = b.campaigns.map(ch).filter(Boolean);
-    const projected = cs.reduce((s: number, c: any) => s + (c.projectedVerified || 0), 0);
+    const projected = cs.reduce((s: number, c: any) => s + (c.extra?.endVerified ?? c.projectedVerified ?? 0), 0);
     const plan = cs.reduce((s: number, c: any) => s + (c.extra?.planVerified || 0), 0);
     const budget = cs.reduce((s: number, c: any) => s + (c.budget || 0), 0);
     const spend = cs.reduce((s: number, c: any) => s + (c.spend || 0), 0);
-    const projSpend = cs.reduce((s: number, c: any) => s + (c.projectedSpend || 0), 0);
+    const projSpend = cs.reduce((s: number, c: any) => s + (c.extra?.endSpend ?? c.projectedSpend ?? 0), 0);
     let value: number | null = null; const secondary: { label: string; value: string }[] = [];
     if (b.id === 'squad') { value = cs[0]?.extra?.kFactor ?? null; }
     else if (b.id === 'headline') { const t = cs[0]?.extra?.tickets || 0; value = t ? Math.min(1, t / 1000) : null; secondary.push({ label: 'Tickets sold', value: t.toLocaleString('en-IN') }); secondary.push({ label: 'Capacity', value: '7,500' }); }

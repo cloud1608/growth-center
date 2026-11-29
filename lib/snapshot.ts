@@ -1,7 +1,7 @@
 // One snapshot shape for both datasets, so the dashboard and the Copilot read the same computed numbers.
 import { benchmarkCore, benchmarkTargets, BENCH_EVENT, HYGIENE } from './benchmark';
 import { workspaceCore, WorkspaceState, TARGETS, FEST, ASSUMPTIONS, daysToEvent, curveAt, lastDataDate, asOfDate } from './workspace';
-import { forecastCore, shares } from './forecast';
+import { forecastCore, shares, addDays as shiftDay } from './forecast';
 
 const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 
@@ -86,7 +86,7 @@ export type Snapshot = {
   funnel: { stage: string; value: number; kind: 'anon' | 'person' | 'projection'; conv: number | null; note?: string }[];
   kpis: Record<string, number | null>;
   channels: ChannelOut[];
-  projection: { verified: number; spend: number; cac: number | null; gapToBase: number | null; gapToStretch: number | null; basis: string; parts: { label: string; value: number }[] };
+  projection: { end?: { verified: number; spend: number; cac: number | null; gapToBase: number; gapToStretch: number }; verified: number; spend: number; cac: number | null; gapToBase: number | null; gapToStretch: number | null; basis: string; parts: { label: string; value: number }[] };
   bottlenecks: { severity: 'high' | 'medium' | 'low'; title: string; detail: string; campaign_id?: string }[];
   hygiene?: typeof HYGIENE; dayUnique?: Record<string, number>; assumptions: Record<string, any>; dateRange: { min: string; max: string; dataMax?: string }; asOf?: string;
   series?: ReturnType<typeof workspaceSeries>; isForecast?: boolean; forecast?: ReturnType<typeof workspaceForecast>;
@@ -144,6 +144,12 @@ export function workspaceSnapshot(state: WorkspaceState, selected: string): Snap
   const actual = workspaceCore(state, date); const target = TARGETS.targetCac; const mv = movers(state, date);
   const isForecast = selected > lastData; const core = isForecast ? forecastCore(actual, lastData, selected) : actual;
   const series = workspaceSeries(state, date);
+  // Week-on-week movement; for future dates it is measured on the projected path.
+  const confirmedAt = (d: string) => d > lastData ? forecastCore(actual, lastData, d) : workspaceCore(state, d);
+  if (isForecast) {
+    const w1 = confirmedAt(shiftDay(selected, -7)), w2 = confirmedAt(shiftDay(selected, -14));
+    core.channels.forEach(c => { const a = w1.channels.find(x => x.id === c.id)?.confirmed || 0, b = w2.channels.find(x => x.id === c.id)?.confirmed || 0; if (mv[c.id]) { mv[c.id].conf7 = c.confirmed - a; mv[c.id].confPrev7 = a - b; } });
+  }
   const channels: ChannelOut[] = core.channels.map(c => {
     const camp = state.campaigns.find(x => x.id === c.id)!;
     const planCpv = camp.budget > 0 ? camp.budget / (camp.plan_confirmed * camp.planned_showup) : null;
@@ -171,6 +177,7 @@ export function workspaceSnapshot(state: WorkspaceState, selected: string): Snap
       costPerVerified: c.kind === 'tickets' ? null : c.projectedCostPerVerified, costBasis: 'projected', badge, badgeReason: reason,
       extra: { planCostPerVerified: planCpv, kFactor: c.kFactor, colleges: c.colleges, tickets: c.tickets, remainingBudget: c.remainingBudget, projectedConfirmed: c.projectedConfirmed,
         planVerified: Math.round(camp.plan_confirmed * camp.planned_showup),
+        endVerified: actual.channels.find(x => x.id === c.id)!.projectedVerified, endSpend: actual.channels.find(x => x.id === c.id)!.projectedSpend,
         conf7: mv[c.id]?.conf7 ?? 0, confPrev7: mv[c.id]?.confPrev7 ?? 0, spend7: mv[c.id]?.spend7 ?? 0, spendPrev7: mv[c.id]?.spendPrev7 ?? 0,
         optOutRate7: mv[c.id]?.identified7 ? mv[c.id].optOuts7 / mv[c.id].identified7 : null },
     };
@@ -186,7 +193,9 @@ export function workspaceSnapshot(state: WorkspaceState, selected: string): Snap
     { stage: 'Projected verified attendees', value: T.projectedVerified, kind: 'projection' as const, conv: null, note: 'end-of-campaign forecast' },
   ];
   const bottlenecks = buildBottlenecks(channels, target, 'workspace');
-  if (isForecast) funnel.forEach(f => { if (f.kind !== 'projection') f.stage += ' · projected'; });
+  if (isForecast) funnel.forEach(f => { if (f.kind !== 'projection') f.stage += ' · projected'; else f.note = 'expected to be secured by this date'; });
+  const A = actual.totals;
+  const end = { verified: A.projectedVerified, spend: A.projectedSpend, cac: A.projectedVerified ? A.projectedSpend / A.projectedVerified : null, gapToBase: A.projectedVerified - TARGETS.base, gapToStretch: A.projectedVerified - TARGETS.stretch };
   return {
     mode: 'workspace', date: selected, asOf: date, label: `${FEST.name} — live campaign workspace (simulated seed + your edits)`, generatedAt: new Date().toISOString(),
     source: 'workspace store (campaigns, daily_metrics, tasks)',
@@ -195,7 +204,7 @@ export function workspaceSnapshot(state: WorkspaceState, selected: string): Snap
     funnel, channels,
     kpis: { verified: 0, projectedVerified: T.projectedVerified, spend: T.spend, budget: TARGETS.budget, identified: T.identified, registered: T.registered, confirmed: T.confirmed, tickets: T.tickets, optOuts: T.optOuts, projectedSpend: T.projectedSpend, cac: null },
     projection: {
-      verified: T.projectedVerified, spend: T.projectedSpend, cac: T.projectedVerified ? T.projectedSpend / T.projectedVerified : null,
+      end, verified: T.projectedVerified, spend: T.projectedSpend, cac: T.projectedVerified ? T.projectedSpend / T.projectedVerified : null,
       gapToBase: T.projectedVerified - TARGETS.base, gapToStretch: T.projectedVerified - TARGETS.stretch,
       basis: 'Per campaign: confirmed-to-date ÷ benchmark pacing share at this days-to-event, remaining volume scaled by (remaining budget ÷ pace-implied spend)^0.65, × show-up (planned rate adjusted by engaged-share). Tickets: 7-day run-rate × 35% incremental, capped 7,500. +10% gate registrations.',
       parts: channels.map(c => ({ label: c.name, value: c.projectedVerified })).concat([{ label: 'Gate registrations (+10%)', value: T.projectedGateRegistrations }]),
