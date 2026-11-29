@@ -1,0 +1,15 @@
+import { benchmarkSnapshot } from '../lib/snapshot';
+import { HYGIENE, benchmarkMetric } from '../lib/benchmark';
+import { seedState } from '../lib/workspace';
+import { workspaceSnapshot } from '../lib/snapshot';
+const b = benchmarkSnapshot('2025-04-20');
+console.log('hyg', HYGIENE.daily_marketing, HYGIENE.registration_history.unique, HYGIENE.checkins.unique, HYGIENE.people.byType);
+console.log('verified', b.kpis.verified, 'walkins', b.kpis.walkins, 'spend', b.kpis.spend, b.targets?.base);
+b.channels.forEach(c=>console.log(c.id, c.spend, c.verified, c.costPerVerified?.toFixed(1), c.showUp?.toFixed(3), c.badge, c.badgeReason));
+const m = benchmarkSnapshot('2025-03-01'); console.log('Mar1 target', m.targets?.base, m.targets?.budget, 'verified', m.kpis.verified, 'spend', m.kpis.spend, 'proj', m.projection.verified);
+console.log('Apr10 spend', benchmarkSnapshot('2025-04-10').kpis.spend, 'Apr11', benchmarkSnapshot('2025-04-11').kpis.spend);
+console.log(benchmarkMetric('reconfirmed_after_cancel','owner','2025-04-20'), benchmarkMetric('ever_cancelled','owner','2025-04-20'));
+const s = seedState(); const w = workspaceSnapshot(s, '2027-01-24');
+console.log('WS proj', w.projection.verified, 'spend', w.kpis.spend, 'projSpend', w.projection.spend, 'conf', w.kpis.confirmed, 'tickets', w.kpis.tickets);
+w.channels.forEach(c=>console.log(c.id, c.spend, c.confirmed, c.projectedVerified, c.costPerVerified?.toFixed(0), c.engagedShare?.toFixed(2), c.optOutRate?.toFixed(3), c.badge, '|', c.badgeReason));
+w.bottlenecks.forEach(x=>console.log(x.severity, x.title));
