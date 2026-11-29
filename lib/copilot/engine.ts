@@ -29,23 +29,27 @@ function upper(schema: any): any {
 }
 
 // Free-tier keys hit per-model rate limits (429) and model names get retired (404), so try a short chain of flash models.
-export const GEMINI_MODELS = Array.from(new Set([process.env.GEMINI_MODEL, 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'].filter(Boolean) as string[]));
+export const GEMINI_MODELS = Array.from(new Set([process.env.GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash'].filter(Boolean) as string[]));
+// Models that just hung or were overloaded are tried last for a few minutes, so one bad model doesn't slow every question.
+const coolUntil = new Map<string, number>();
+const ordered = () => [...GEMINI_MODELS].sort((a, b) => Number((coolUntil.get(a) || 0) > Date.now()) - Number((coolUntil.get(b) || 0) > Date.now()));
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 class GeminiHttpError extends Error { constructor(public status: number, msg: string) { super(msg); } }
 
 export async function askGemini(history: ChatMsg[], message: string, ctx: Ctx, key: string): Promise<Reply> {
   let last: any; const started = Date.now();
-  for (const model of GEMINI_MODELS) {
+  for (const model of ordered()) {
     if (Date.now() - started > 30_000) break; // stay inside the serverless 60s limit
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 2; attempt++) {
       try { const r = await askGeminiModel(history, message, ctx, key, model); r.model = model; return r; }
       catch (e: any) {
         last = e;
         if (e instanceof GeminiHttpError && [400, 401, 403].includes(e.status) && /API key|API_KEY|UNAUTHENTICATED|PERMISSION/i.test(e.message)) throw new Error('Gemini rejected the API key. Check it in Google AI Studio.');
         // 503 = model overloaded (temporary): retry the same model with backoff before moving on.
-        if (e instanceof GeminiHttpError && e.status === 503 && attempt < 2) { await sleep(900 * (attempt + 1)); continue; }
-        if (e?.name === 'TimeoutError') break; // hung model → next model
+        if (e instanceof GeminiHttpError && e.status === 503 && attempt < 1) { await sleep(500); continue; }
+        if (e?.name === 'TimeoutError') { coolUntil.set(model, Date.now() + 300_000); break; } // hung model → next model
         if (!(e instanceof GeminiHttpError) || ![404, 429, 500, 503].includes(e.status)) throw e;
+        coolUntil.set(model, Date.now() + 120_000);
         break; // retired / rate-limited / still overloaded → next model
       }
     }
@@ -59,8 +63,8 @@ async function askGeminiModel(history: ChatMsg[], message: string, ctx: Ctx, key
   const trace: Reply['trace'] = []; const proposals: any[] = [];
   for (let step = 0; step < 6; step++) {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(15000),
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: SYSTEM(ctx) }] }, contents, tools: [{ functionDeclarations: upper(TOOL_DECLS).map((d: any) => (d.parameters && Object.keys(d.parameters.properties || {}).length === 0 ? { name: d.name, description: d.description } : d)) }], generationConfig: { temperature: 0.2 } }),
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: SYSTEM(ctx) }] }, contents, tools: [{ functionDeclarations: upper(TOOL_DECLS).map((d: any) => (d.parameters && Object.keys(d.parameters.properties || {}).length === 0 ? { name: d.name, description: d.description } : d)) }], generationConfig: { temperature: 0.2, ...(model.startsWith('gemini-3') ? { thinkingConfig: { thinkingLevel: 'low' } } : {}) } }),
     });
     if (!res.ok) throw new GeminiHttpError(res.status, `Gemini ${model} HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const data = await res.json();
