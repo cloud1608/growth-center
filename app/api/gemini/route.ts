@@ -15,6 +15,7 @@ export async function POST(req: Request) {
       if (r.status === 503) { await new Promise(res => setTimeout(res, 1200)); const r2 = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key! }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Reply with OK' }] }] }), signal: AbortSignal.timeout(20000) }).catch(() => null); if (r2?.ok) return { ok: true, model }; }
       const t = (await r.text()).slice(0, 300); last = `${model}: HTTP ${r.status}`;
       if (r.status === 400 || r.status === 401 || r.status === 403) { if (/API key|API_KEY|PERMISSION/i.test(t)) fail('Google rejected this key. Check it was copied fully from aistudio.google.com/apikey.'); }
+      if (r.status === 0 && /timeout|abort/i.test(t)) { last = `${model}: timed out`; continue; }
       if (r.status === 0) fail('Could not reach Google (network): ' + t.slice(0, 100));
     }
     fail('Key accepted format-wise, but every model failed (' + last + '). The free tier may be rate-limited: try again in a minute.');
