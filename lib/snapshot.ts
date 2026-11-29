@@ -1,6 +1,6 @@
 // One snapshot shape for both datasets, so the dashboard and the Copilot read the same computed numbers.
 import { benchmarkCore, benchmarkTargets, BENCH_EVENT, HYGIENE } from './benchmark';
-import { workspaceCore, WorkspaceState, TARGETS, FEST, ASSUMPTIONS, daysToEvent, curveAt } from './workspace';
+import { workspaceCore, WorkspaceState, TARGETS, FEST, ASSUMPTIONS, daysToEvent, curveAt, lastDataDate, asOfDate } from './workspace';
 
 const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 
@@ -71,7 +71,7 @@ export type Snapshot = {
   channels: ChannelOut[];
   projection: { verified: number; spend: number; cac: number | null; gapToBase: number | null; gapToStretch: number | null; basis: string; parts: { label: string; value: number }[] };
   bottlenecks: { severity: 'high' | 'medium' | 'low'; title: string; detail: string; campaign_id?: string }[];
-  hygiene?: typeof HYGIENE; dayUnique?: Record<string, number>; assumptions: Record<string, any>; dateRange: { min: string; max: string };
+  hygiene?: typeof HYGIENE; dayUnique?: Record<string, number>; assumptions: Record<string, any>; dateRange: { min: string; max: string; dataMax?: string }; asOf?: string;
   series?: ReturnType<typeof workspaceSeries>;
 };
 
@@ -122,7 +122,8 @@ export function benchmarkSnapshot(date: string): Snapshot {
   };
 }
 
-export function workspaceSnapshot(state: WorkspaceState, date: string): Snapshot {
+export function workspaceSnapshot(state: WorkspaceState, selected: string): Snapshot {
+  const date = asOfDate(state, selected); const lastData = lastDataDate(state);
   const core = workspaceCore(state, date); const target = TARGETS.targetCac; const mv = movers(state, date);
   const channels: ChannelOut[] = core.channels.map(c => {
     const camp = state.campaigns.find(x => x.id === c.id)!;
@@ -167,9 +168,9 @@ export function workspaceSnapshot(state: WorkspaceState, date: string): Snapshot
   ];
   const bottlenecks = buildBottlenecks(channels, target, 'workspace');
   return {
-    mode: 'workspace', date, label: `${FEST.name} — live campaign workspace (simulated seed + your edits)`, generatedAt: new Date().toISOString(),
+    mode: 'workspace', date: selected, asOf: date, label: `${FEST.name} — live campaign workspace (simulated seed + your edits)`, generatedAt: new Date().toISOString(),
     source: 'workspace store (campaigns, daily_metrics, tasks)',
-    event: { name: FEST.name, start: FEST.start, end: FEST.end, daysToEvent: dte, started: date >= FEST.start },
+    event: { name: FEST.name, start: FEST.start, end: FEST.end, daysToEvent: daysToEvent(selected), started: date >= FEST.start },
     targets: { base: TARGETS.base, stretch: TARGETS.stretch, budget: TARGETS.budget, version: TARGETS.version, effective_at: TARGETS.effective_at, targetCac: target, extra: { stretchBudget: TARGETS.stretchBudget } },
     funnel, channels,
     kpis: { verified: 0, projectedVerified: T.projectedVerified, spend: T.spend, budget: TARGETS.budget, identified: T.identified, registered: T.registered, confirmed: T.confirmed, tickets: T.tickets, optOuts: T.optOuts, projectedSpend: T.projectedSpend, cac: null },
@@ -179,7 +180,7 @@ export function workspaceSnapshot(state: WorkspaceState, date: string): Snapshot
       basis: 'Per campaign: confirmed-to-date ÷ benchmark pacing share at this days-to-event, remaining volume scaled by (remaining budget ÷ pace-implied spend)^0.65, × show-up (planned rate adjusted by engaged-share). Tickets: 7-day run-rate × 35% incremental, capped 7,500. +10% gate registrations.',
       parts: channels.map(c => ({ label: c.name, value: c.projectedVerified })).concat([{ label: 'Gate registrations (+10%)', value: T.projectedGateRegistrations }]),
     },
-    bottlenecks, assumptions: { ...ASSUMPTIONS, targetCac: target, thresholds: THRESHOLDS }, dateRange: { min: FEST.campaignStart, max: state.metrics.reduce((m, r) => (r.date > m ? r.date : m), '') || FEST.seedAsOf },
+    bottlenecks, assumptions: { ...ASSUMPTIONS, targetCac: target, thresholds: THRESHOLDS }, dateRange: { min: FEST.campaignStart, max: FEST.end, dataMax: lastData },
     series: workspaceSeries(state, date),
   };
 }

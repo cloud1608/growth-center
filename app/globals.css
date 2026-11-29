@@ -516,3 +516,4 @@ html, body { overflow-x: hidden; }
 @media (hover: none) { .tile:hover, .kcard:hover, .starter:hover, .fab:hover { transform: none; } }
 
 .tl-ms:first-of-type span { transform: translateX(40%); }
+.tl-ms:last-of-type span { transform: translateX(-30%); }

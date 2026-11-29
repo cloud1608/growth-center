@@ -50,6 +50,9 @@ function rng(seed: number) { return () => { seed = (seed * 1664525 + 1013904223)
 const dayDiff = (a: string, b: string) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
 const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 export const daysToEvent = (d: string) => dayDiff(d, FEST.start);
+export const lastDataDate = (state: { metrics: { date: string }[] }) => state.metrics.reduce((m, r) => (r.date > m ? r.date : m), '') || FEST.seedAsOf;
+// A date after the newest stored row has no data yet: compute as of the newest row, never as if days had passed with zero results.
+export const asOfDate = (state: { metrics: { date: string }[] }, date: string) => { const last = lastDataDate(state); return date > last ? last : date; };
 export const curveAt = (dte: number) => REG_CURVE[Math.max(0, Math.min(REG_CURVE.length - 1, dte))];
 
 // Performance vs plan per campaign — the simulated "story" at Week 7.

@@ -1,4 +1,5 @@
 import { safe } from '../../../lib/api'; import { loadState } from '../../../lib/store'; import { askGemini, fallbackAnswer } from '../../../lib/copilot/engine';
+import { asOfDate, FEST } from '../../../lib/workspace';
 import { body, date, fail, rateLimit, WS_RANGE } from '../../../lib/validate';
 export const dynamic = 'force-dynamic'; export const maxDuration = 60;
 const KEY_RE = /^[A-Za-z0-9._\-]{20,120}$/;
@@ -9,7 +10,8 @@ export async function POST(req: Request) {
     if (typeof b.message !== 'string' || !b.message.trim()) fail('message required');
     const message = b.message.trim().slice(0, 1500);
     const mode = b.mode === 'benchmark' ? 'benchmark' : 'workspace';
-    const ctx = { mode, benchDate: date(b.benchDate, '2025-04-20', '2025-01-01', '2025-04-30'), wsDate: date(b.wsDate, '2027-01-24', WS_RANGE.min, WS_RANGE.max), state: await loadState() } as any;
+    const state = await loadState();
+    const ctx = { mode, benchDate: date(b.benchDate, '2025-04-20', '2025-01-01', '2025-04-30'), wsDate: asOfDate(state, date(b.wsDate, '2027-01-24', WS_RANGE.min, FEST.end)), state } as any;
     ctx.date = mode === 'benchmark' ? ctx.benchDate : ctx.wsDate;
     const history = (Array.isArray(b.history) ? b.history : []).slice(-10)
       .filter((m: any) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string')
