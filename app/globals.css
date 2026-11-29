@@ -514,3 +514,5 @@ html, body { overflow-x: hidden; }
 }
 @media (max-width: 380px) { .tiles { grid-template-columns: minmax(0, 1fr); } .hero .big { font-size: 40px; } }
 @media (hover: none) { .tile:hover, .kcard:hover, .starter:hover, .fab:hover { transform: none; } }
+
+.tl-ms:first-of-type span { transform: translateX(40%); }

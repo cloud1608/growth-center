@@ -18,9 +18,9 @@ const NAV: { t: Tab; icon: string; title: string; sub: string; group: string }[]
   { t: 'Tasks', icon: 'check', title: 'Action items', sub: 'Owners, deadlines and status: insights turned into work', group: 'Execute' },
   { t: 'Data', icon: 'database', title: 'Data & hygiene', sub: 'Original benchmark records and every cleaning rule, auditable', group: 'Execute' },
 ];
-const MILESTONES: Record<string, { label: string; date: string }[]> = {
-  workspace: [{ label: 'Launch', date: '2026-12-07' }, { label: 'Holiday lull', date: '2026-12-26' }, { label: 'Presale opens', date: '2027-01-06' }, { label: 'Wk 6 review', date: '2027-01-17' }, { label: 'Latest data', date: 'max' }],
-  benchmark: [{ label: 'Launch', date: '2025-01-20' }, { label: 'Mid-campaign', date: '2025-03-01' }, { label: 'Revised targets', date: '2025-03-15' }, { label: 'Pre-event credits', date: '2025-04-10' }, { label: 'Event Day 1', date: '2025-04-12' }, { label: 'Post-event', date: '2025-04-20' }],
+const MILESTONES: Record<string, { date: string }[]> = {
+  workspace: ['2026-12-07', '2026-12-26', '2027-01-06', '2027-01-17', 'max'].map(date => ({ date })),
+  benchmark: ['2025-01-20', '2025-03-01', '2025-03-15', '2025-04-10', '2025-04-12', '2025-04-20'].map(date => ({ date })),
 };
 const DAY = 86400000;
 const toIdx = (d: string, min: string) => Math.round((Date.parse(d) - Date.parse(min)) / DAY);
@@ -80,7 +80,11 @@ export default function Page() {
   const setDate = (d: string) => mode === 'workspace' ? setWsDate(d) : setBenchDate(d);
   const openTasks = st?.state?.tasks?.filter((t: any) => t.status !== 'done').length;
   const range = snap?.dateRange || (mode === 'workspace' ? { min: '2026-12-07', max: '2027-01-24' } : { min: '2025-01-15', max: '2025-04-20' });
-  const ms = MILESTONES[mode].map(m => ({ ...m, date: m.date === 'max' ? range.max : m.date }));
+  // Marker names are derived from the date, so they always read the same way and match the position.
+  const ms = MILESTONES[mode].map(m => {
+    const d = m.date === 'max' ? range.max : m.date; const day = fmtDate(d).replace(/ \d{4}$/, '');
+    return { date: d, label: mode === 'workspace' ? `Week ${Math.floor(toIdx(d, range.min) / 7) + 1} · ${day}` : day };
+  });
   const span = Math.max(1, toIdx(range.max, range.min));
   const curIdx = scrub ?? toIdx(date, range.min);
   useEffect(() => { if (scrub == null) return; const h = setTimeout(() => { setDate(fromIdx(scrub, range.min)); setScrub(null); }, 140); return () => clearTimeout(h); /* eslint-disable-next-line */ }, [scrub]);
@@ -129,7 +133,7 @@ export default function Page() {
               <div className="tl-track" /><div className="tl-fill" style={{ width: `${curIdx / span * 100}%` }} />
               <input type="range" min={0} max={span} value={curIdx} onChange={e => setScrub(Number(e.target.value))} aria-label="Snapshot date" />
               <div className="tl-thumb" style={{ left: `${curIdx / span * 100}%` }} />
-              {ms.map(m => { const i = toIdx(m.date, range.min); return <button key={m.label} className={`tl-ms ${m.date === date ? 'on' : ''}`} style={{ left: `${i / span * 100}%` }} onClick={() => setDate(m.date)} title={`${m.label} · ${m.date}`}><span>{m.label}</span><i /></button>; })}
+              {ms.map(m => { const i = toIdx(m.date, range.min); return <button key={m.date} className={`tl-ms ${m.date === date ? 'on' : ''}`} style={{ left: `${i / span * 100}%` }} onClick={() => setDate(m.date)} title={m.label}><span>{m.label}</span><i /></button>; })}
             </div>
             <span className="tl-date">{fmtDate(scrub != null ? fromIdx(scrub, range.min) : date)}</span>
           </div>
